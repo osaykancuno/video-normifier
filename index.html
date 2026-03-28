@@ -1,0 +1,1018 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Video Normifier - Turn videos into pixel art</title>
+  <meta name="description" content="Transform your videos into retro pixel art with Floyd-Steinberg dithering. Upload, record from camera, and export with audio.">
+  <meta property="og:title" content="Video Normifier">
+  <meta property="og:description" content="Transform your videos into retro pixel art.">
+  <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:creator" content="@osaykancuno">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎬</text></svg>">
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: #0a0a0a;
+      color: #e0e0e0;
+      font-family: 'Press Start 2P', monospace;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    h1 { font-size: 1.6rem; margin: 30px 0 10px; text-transform: uppercase; letter-spacing: 2px; color: #fff; }
+    .subtitle { font-size: 0.55rem; color: #666; margin-bottom: 30px; }
+
+    .container { display: flex; gap: 30px; flex-wrap: wrap; justify-content: center; padding: 0 20px; max-width: 1200px; width: 100%; }
+    .panel { background: #141414; border: 2px solid #333; padding: 20px; flex: 1; min-width: 320px; max-width: 520px; }
+    .panel h2 { font-size: 0.7rem; margin-bottom: 15px; color: #888; text-transform: uppercase; }
+
+    #dropZone { border: 2px dashed #444; padding: 30px 20px; text-align: center; cursor: pointer; transition: border-color 0.2s; margin-bottom: 15px; min-height: 120px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
+    #dropZone:hover, #dropZone.dragover { border-color: #fff; }
+    #dropZone p { font-size: 0.55rem; line-height: 1.8; color: #666; }
+    #fileInput { display: none; }
+    .or-divider { font-size: 0.45rem; color: #444; text-transform: uppercase; }
+
+    #btnRecord { padding: 10px 16px; font-family: 'Press Start 2P', monospace; font-size: 0.45rem; background: #222; color: #e44; border: 2px solid #e44; cursor: pointer; text-transform: uppercase; transition: all 0.15s; }
+    #btnRecord:hover { background: #e44; color: #000; }
+
+    @keyframes pulse { from { opacity: 1; } to { opacity: 0.5; } }
+
+    #cameraOverlay { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.92); z-index: 100; flex-direction: column; align-items: center; justify-content: center; gap: 20px; }
+    #cameraOverlay.visible { display: flex; }
+    #cameraPreview { max-width: 90vw; max-height: 50vh; border: 2px solid #333; }
+    #cameraTimer { font-size: 1.2rem; color: #fff; }
+    .camera-actions { display: flex; gap: 12px; }
+    .camera-actions button { padding: 12px 20px; font-family: 'Press Start 2P', monospace; font-size: 0.5rem; cursor: pointer; border: 2px solid #333; text-transform: uppercase; transition: all 0.15s; }
+    #btnCamStart { background: #e44; color: #fff; border-color: #e44; }
+    #btnCamStart:hover { background: #c33; }
+    #btnCamStart.recording { animation: pulse 0.8s infinite alternate; }
+    #btnCamStop { background: #fff; color: #000; border-color: #fff; }
+    #btnCamStop:hover { background: #ccc; }
+    #btnCamStop:disabled { opacity: 0.3; cursor: not-allowed; }
+    #btnCamCancel { background: #222; color: #888; }
+    #btnCamCancel:hover { border-color: #666; color: #ccc; }
+    .cam-hint { font-size: 0.4rem; color: #555; max-width: 400px; text-align: center; line-height: 1.6; }
+
+    .video-wrap { position: relative; width: 100%; background: #000; display: flex; align-items: center; justify-content: center; min-height: 200px; }
+    #sourceVideo { width: 100%; display: none; }
+    #outputCanvas { image-rendering: pixelated; image-rendering: crisp-edges; width: 100%; display: none; }
+
+    .controls { margin-top: 20px; }
+    .control-group { margin-bottom: 14px; }
+    .control-group label { display: flex; justify-content: space-between; font-size: 0.5rem; margin-bottom: 6px; color: #aaa; }
+    .control-group label span { color: #fff; }
+
+    input[type="range"] { -webkit-appearance: none; width: 100%; height: 6px; background: #333; outline: none; cursor: pointer; }
+    input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; background: #fff; cursor: pointer; }
+    input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; background: #fff; border: none; cursor: pointer; }
+
+    .aspect-buttons, .color-buttons { display: flex; gap: 8px; margin-bottom: 14px; }
+    .aspect-buttons button, .color-buttons button { flex: 1; padding: 8px 4px; font-family: 'Press Start 2P', monospace; font-size: 0.45rem; background: #222; color: #888; border: 2px solid #333; cursor: pointer; transition: all 0.15s; text-transform: uppercase; }
+    .aspect-buttons button.active, .color-buttons button.active { background: #fff; color: #000; border-color: #fff; }
+    .aspect-buttons button:hover:not(.active), .color-buttons button:hover:not(.active) { border-color: #666; color: #ccc; }
+
+    .actions { display: flex; gap: 8px; margin-top: 18px; flex-wrap: wrap; }
+    .actions button { flex: 1; min-width: 70px; padding: 12px 8px; font-family: 'Press Start 2P', monospace; font-size: 0.5rem; cursor: pointer; border: 2px solid #333; transition: all 0.15s; text-transform: uppercase; }
+
+    #btnPlay { background: #fff; color: #000; border-color: #fff; }
+    #btnPlay:hover { background: #ccc; }
+    #btnReset { background: #222; color: #888; }
+    #btnReset:hover { border-color: #666; color: #ccc; }
+    #btnExport { background: #222; color: #888; }
+    #btnExport:hover:not(:disabled) { border-color: #666; color: #ccc; }
+    #btnExport:disabled { opacity: 0.3; cursor: not-allowed; }
+    #btnNewVideo { background: #222; color: #e44; border-color: #e44; display: none; }
+    #btnNewVideo:hover { background: #e44; color: #000; }
+
+    .result-panel { display: none; margin-top: 16px; padding: 16px; border: 2px solid #333; background: #1a1a1a; text-align: center; }
+    .result-panel.visible { display: block; }
+    .result-panel p { font-size: 0.5rem; color: #888; margin-bottom: 14px; }
+    .result-actions { display: flex; gap: 8px; }
+    .result-actions button { flex: 1; padding: 12px 8px; font-family: 'Press Start 2P', monospace; font-size: 0.45rem; cursor: pointer; border: 2px solid #333; transition: all 0.15s; text-transform: uppercase; }
+    #btnDownload { background: #fff; color: #000; border-color: #fff; }
+    #btnDownload:hover { background: #ccc; }
+    #btnShareX { background: #000; color: #fff; border-color: #fff; }
+    #btnShareX:hover { background: #1a1a1a; border-color: #ccc; }
+
+    .playback-bar { display: none; align-items: center; gap: 10px; margin-top: 12px; }
+    .playback-bar.visible { display: flex; }
+    #seekBar { flex: 1; }
+    #timeDisplay { font-size: 0.45rem; color: #666; white-space: nowrap; }
+
+    .export-progress { display: none; margin-top: 12px; text-align: center; }
+    .export-progress.visible { display: block; }
+    .progress-bar-wrap { background: #222; height: 8px; width: 100%; margin-top: 8px; }
+    .progress-bar-fill { background: #fff; height: 100%; width: 0%; transition: width 0.1s; }
+    #exportStatus { font-size: 0.45rem; color: #888; }
+
+    .toast { display: none; position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%); background: #e44; color: #fff; font-size: 0.45rem; padding: 12px 20px; z-index: 200; border: 2px solid #f66; max-width: 90vw; text-align: center; }
+    .toast.visible { display: block; }
+
+    footer { margin: 40px 0 20px; font-size: 0.45rem; color: #444; text-align: center; }
+    footer a { color: #888; text-decoration: none; transition: color 0.15s; }
+    footer a:hover { color: #fff; }
+
+    @media (max-width: 750px) { .container { flex-direction: column; align-items: center; } .panel { max-width: 100%; } h1 { font-size: 1.1rem; } }
+  </style>
+</head>
+<body>
+
+  <h1>Video Normifier</h1>
+  <p class="subtitle">Turn your videos into pixel art</p>
+
+  <div id="cameraOverlay">
+    <video id="cameraPreview" autoplay playsinline muted></video>
+    <div id="cameraTimer">0:00 / 0:15</div>
+    <div class="camera-actions">
+      <button id="btnCamStart">Record</button>
+      <button id="btnCamStop" disabled>Stop & Use</button>
+      <button id="btnCamCancel">Cancel</button>
+    </div>
+    <p class="cam-hint">Max 15 seconds. Tap "Stop & Use" anytime to finish early.</p>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <div class="container">
+    <div class="panel">
+      <h2>Source</h2>
+      <div id="dropZone">
+        <p>Drop a video here<br>or click to browse</p>
+        <span class="or-divider">- or -</span>
+        <button id="btnRecord">Record from camera</button>
+      </div>
+      <input type="file" id="fileInput" accept="video/*">
+      <div class="video-wrap">
+        <video id="sourceVideo" playsinline></video>
+      </div>
+      <div class="playback-bar" id="playbackBar">
+        <input type="range" id="seekBar" min="0" max="1000" value="0">
+        <span id="timeDisplay">0:00 / 0:00</span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Output</h2>
+      <div class="video-wrap">
+        <canvas id="outputCanvas"></canvas>
+      </div>
+
+      <div class="controls">
+        <p style="font-size:0.5rem; color:#555; margin-bottom:12px;">Aspect</p>
+        <div class="aspect-buttons">
+          <button data-aspect="crop" class="active">Crop</button>
+          <button data-aspect="resize">Resize</button>
+          <button data-aspect="original">Original</button>
+        </div>
+
+        <p style="font-size:0.5rem; color:#555; margin-bottom:12px;">Mode</p>
+        <div class="color-buttons">
+          <button data-color="bw" class="active">B/W</button>
+          <button data-color="gray">Gray</button>
+          <button data-color="color">Color</button>
+        </div>
+
+        <div class="control-group">
+          <label>Resolution <span id="resVal">40</span></label>
+          <input type="range" id="resolution" min="8" max="160" value="40" step="1">
+        </div>
+        <div class="control-group">
+          <label>Contrast <span id="contVal">2.5</span></label>
+          <input type="range" id="contrast" min="0" max="5" value="2.5" step="0.1">
+        </div>
+        <div class="control-group">
+          <label>Brightness <span id="briVal">1.1</span></label>
+          <input type="range" id="brightness" min="0" max="3" value="1.1" step="0.05">
+        </div>
+        <div class="control-group" id="thresholdGroup">
+          <label>Threshold <span id="thrVal">128</span></label>
+          <input type="range" id="threshold" min="0" max="255" value="128" step="1">
+        </div>
+        <div class="control-group">
+          <label>Output FPS <span id="fpsVal">15</span></label>
+          <input type="range" id="fpsOut" min="1" max="30" value="15" step="1">
+        </div>
+
+        <div class="actions">
+          <button id="btnPlay">Play</button>
+          <button id="btnReset">Reset</button>
+          <button id="btnExport" disabled>Export</button>
+          <button id="btnNewVideo">New Video</button>
+        </div>
+
+        <div class="export-progress" id="exportProgress">
+          <span id="exportStatus">Preparing...</span>
+          <div class="progress-bar-wrap">
+            <div class="progress-bar-fill" id="progressFill"></div>
+          </div>
+        </div>
+
+        <div class="result-panel" id="resultPanel">
+          <p>Video ready!</p>
+          <div class="result-actions">
+            <button id="btnDownload">Download</button>
+            <button id="btnShareX">Share on X</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    Created by <a href="https://x.com/osaykancuno" target="_blank" rel="noopener">@osaykancuno</a>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5/build/mp4-muxer.min.js"></script>
+  <script>
+    // --- Toast ---
+    const toastEl = document.getElementById('toast');
+    let toastTimeout = null;
+    function showToast(msg, ms) {
+      toastEl.textContent = msg;
+      toastEl.classList.add('visible');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => toastEl.classList.remove('visible'), ms || 4000);
+    }
+
+    // --- Elements ---
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+    const sourceVideo = document.getElementById('sourceVideo');
+    const outputCanvas = document.getElementById('outputCanvas');
+    const ctx = outputCanvas.getContext('2d', { willReadFrequently: true });
+    const playbackBar = document.getElementById('playbackBar');
+    const seekBar = document.getElementById('seekBar');
+    const timeDisplay = document.getElementById('timeDisplay');
+    const btnNewVideo = document.getElementById('btnNewVideo');
+
+    const sliders = {
+      resolution: document.getElementById('resolution'),
+      contrast: document.getElementById('contrast'),
+      brightness: document.getElementById('brightness'),
+      threshold: document.getElementById('threshold'),
+      fpsOut: document.getElementById('fpsOut'),
+    };
+    const labels = {
+      resolution: document.getElementById('resVal'),
+      contrast: document.getElementById('contVal'),
+      brightness: document.getElementById('briVal'),
+      threshold: document.getElementById('thrVal'),
+      fpsOut: document.getElementById('fpsVal'),
+    };
+
+    // --- State ---
+    let aspectMode = 'crop';
+    let colorMode = 'bw';
+    let isPlaying = false;
+    let isExporting = false;
+    let animFrame = null;
+    let videoLoaded = false;
+    let currentVideoUrl = null;
+
+    const workCanvas = document.createElement('canvas');
+    const workCtx = workCanvas.getContext('2d', { willReadFrequently: true });
+
+    // =====================
+    // Audio routing via AudioContext
+    // =====================
+    // We route video audio through AudioContext so we can:
+    // 1) Control playback volume (gain node) independently
+    // 2) Always capture full-volume audio for export (audioDest stream)
+    let audioCtx = null;
+    let audioSourceNode = null;
+    let audioGain = null;       // controls what the USER hears
+    let audioDest = null;       // MediaStreamDestination for export capture
+
+    function ensureAudioContext() {
+      if (audioCtx) {
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        return;
+      }
+      audioCtx = new AudioContext();
+      audioSourceNode = audioCtx.createMediaElementSource(sourceVideo);
+      audioGain = audioCtx.createGain();
+      audioDest = audioCtx.createMediaStreamDestination();
+
+      // Route: source → gain → speakers (user hears, controllable)
+      audioSourceNode.connect(audioGain);
+      audioGain.connect(audioCtx.destination);
+
+      // Route: source → audioDest (always full volume, for export capture)
+      audioSourceNode.connect(audioDest);
+    }
+
+    // Mute/unmute for user without affecting export capture
+    function setUserAudioMuted(muted) {
+      if (audioGain) audioGain.gain.value = muted ? 0 : 1;
+    }
+
+    // =====================
+    // Camera recording
+    // =====================
+    const cameraOverlay = document.getElementById('cameraOverlay');
+    const cameraPreview = document.getElementById('cameraPreview');
+    const cameraTimer = document.getElementById('cameraTimer');
+    const btnCamStart = document.getElementById('btnCamStart');
+    const btnCamStop = document.getElementById('btnCamStop');
+    const btnCamCancel = document.getElementById('btnCamCancel');
+
+    let camStream = null;
+    let camRecorder = null;
+    let camChunks = [];
+    let camTimerInterval = null;
+    let camSeconds = 0;
+    const CAM_MAX_SECONDS = 15;
+
+    document.getElementById('btnRecord').addEventListener('click', async (e) => {
+      e.stopPropagation();
+      try {
+        camStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false,
+        });
+        cameraPreview.srcObject = camStream;
+        cameraOverlay.classList.add('visible');
+        camSeconds = 0;
+        updateCamTimer();
+        btnCamStart.textContent = 'Record';
+        btnCamStart.classList.remove('recording');
+        btnCamStop.disabled = true;
+      } catch (err) {
+        showToast('Could not access camera. Please allow camera permissions.');
+      }
+    });
+
+    btnCamStart.addEventListener('click', () => {
+      if (camRecorder && camRecorder.state === 'recording') return;
+
+      camChunks = [];
+      let mimeType = 'video/webm;codecs=vp9';
+      if (!MediaRecorder.isTypeSupported(mimeType)) {
+        mimeType = 'video/webm;codecs=vp8';
+        if (!MediaRecorder.isTypeSupported(mimeType)) mimeType = 'video/webm';
+      }
+
+      try {
+        camRecorder = new MediaRecorder(camStream, { mimeType });
+      } catch (err) {
+        showToast('Recording not supported on this browser.');
+        return;
+      }
+
+      camRecorder.ondataavailable = e => { if (e.data.size) camChunks.push(e.data); };
+      camRecorder.onstop = () => {
+        btnCamStart.textContent = 'Record';
+        btnCamStart.classList.remove('recording');
+        clearInterval(camTimerInterval);
+      };
+
+      camRecorder.start(100);
+      btnCamStart.textContent = 'Recording...';
+      btnCamStart.classList.add('recording');
+      btnCamStop.disabled = false; // enable immediately for early stop
+      camSeconds = 0;
+      updateCamTimer();
+
+      camTimerInterval = setInterval(() => {
+        camSeconds++;
+        updateCamTimer();
+        if (camSeconds >= CAM_MAX_SECONDS) camRecorder.stop();
+      }, 1000);
+    });
+
+    btnCamStop.addEventListener('click', () => {
+      if (camRecorder && camRecorder.state === 'recording') {
+        camRecorder.addEventListener('stop', finalizeCamRecording, { once: true });
+        camRecorder.stop();
+        return;
+      }
+      finalizeCamRecording();
+    });
+
+    function finalizeCamRecording() {
+      if (camChunks.length === 0) { showToast('No video recorded. Try again.'); return; }
+      const blob = new Blob(camChunks, { type: 'video/webm' });
+      stopCamStream();
+      cameraOverlay.classList.remove('visible');
+      loadVideoFromBlob(blob);
+    }
+
+    btnCamCancel.addEventListener('click', () => {
+      if (camRecorder && camRecorder.state === 'recording') camRecorder.stop();
+      clearInterval(camTimerInterval);
+      stopCamStream();
+      cameraOverlay.classList.remove('visible');
+    });
+
+    function stopCamStream() {
+      if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+      cameraPreview.srcObject = null;
+    }
+
+    function updateCamTimer() {
+      const m = Math.floor(camSeconds / 60);
+      const s = camSeconds % 60;
+      cameraTimer.textContent = `${m}:${s.toString().padStart(2, '0')} / 0:15`;
+    }
+
+    // =====================
+    // File handling
+    // =====================
+    const ALLOWED_VIDEO_TYPES = ['video/mp4','video/webm','video/ogg','video/quicktime','video/x-msvideo','video/x-matroska'];
+    const MAX_VIDEO_DURATION = 120;
+
+    function isVideoFile(f) { return f.type.startsWith('video/') || ALLOWED_VIDEO_TYPES.includes(f.type); }
+
+    dropZone.addEventListener('click', e => { if (e.target.id === 'btnRecord') return; fileInput.click(); });
+    dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+    dropZone.addEventListener('drop', e => {
+      e.preventDefault(); dropZone.classList.remove('dragover');
+      if (e.dataTransfer.files.length) {
+        const f = e.dataTransfer.files[0];
+        if (!isVideoFile(f)) { showToast('Please drop a video file (MP4, WebM, MOV, etc.)'); return; }
+        loadVideo(f);
+      }
+    });
+    fileInput.addEventListener('change', () => { if (fileInput.files.length) loadVideo(fileInput.files[0]); });
+
+    function loadVideo(file) { initVideoSource(URL.createObjectURL(file)); }
+    function loadVideoFromBlob(blob) { initVideoSource(URL.createObjectURL(blob)); }
+
+    function initVideoSource(url) {
+      if (currentVideoUrl) URL.revokeObjectURL(currentVideoUrl);
+      currentVideoUrl = url;
+
+      sourceVideo.src = url;
+      sourceVideo.style.display = 'block';
+      sourceVideo.load();
+
+      sourceVideo.onloadedmetadata = () => {
+        videoLoaded = true;
+        dropZone.style.display = 'none';
+        outputCanvas.style.display = 'block';
+        playbackBar.classList.add('visible');
+        document.getElementById('btnExport').disabled = false;
+        btnNewVideo.style.display = 'block';
+        resultPanel.classList.remove('visible');
+        sourceVideo.currentTime = 0;
+        sourceVideo.pause();
+        sourceVideo.onseeked = () => { if (!isPlaying && !isExporting) processFrame(); };
+        setTimeout(() => processFrame(), 150);
+      };
+
+      sourceVideo.onerror = () => {
+        showToast('Could not load video. Format may not be supported by your browser.');
+        videoLoaded = false;
+      };
+    }
+
+    // --- New Video ---
+    btnNewVideo.addEventListener('click', () => {
+      if (isExporting) return;
+      if (isPlaying) togglePlay();
+      videoLoaded = false;
+      sourceVideo.pause();
+      sourceVideo.removeAttribute('src');
+      sourceVideo.load();
+      sourceVideo.style.display = 'none';
+      if (currentVideoUrl) { URL.revokeObjectURL(currentVideoUrl); currentVideoUrl = null; }
+      outputCanvas.style.display = 'none';
+      playbackBar.classList.remove('visible');
+      dropZone.style.display = 'flex';
+      document.getElementById('btnExport').disabled = true;
+      btnNewVideo.style.display = 'none';
+      resultPanel.classList.remove('visible');
+      fileInput.value = '';
+    });
+
+    // --- Aspect ratio buttons ---
+    document.querySelectorAll('.aspect-buttons button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.aspect-buttons button').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        aspectMode = btn.dataset.aspect;
+        if (videoLoaded && !isPlaying) processFrame();
+      });
+    });
+
+    // --- Color mode buttons ---
+    document.querySelectorAll('.color-buttons button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.color-buttons button').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        colorMode = btn.dataset.color;
+        document.getElementById('thresholdGroup').style.display = colorMode === 'bw' ? 'block' : 'none';
+        if (videoLoaded && !isPlaying) processFrame();
+      });
+    });
+
+    // --- Slider updates ---
+    Object.keys(sliders).forEach(key => {
+      sliders[key].addEventListener('input', () => {
+        labels[key].textContent = sliders[key].value;
+        if (videoLoaded && !isPlaying) processFrame();
+      });
+    });
+
+    // --- Seek bar ---
+    seekBar.addEventListener('input', () => {
+      if (!videoLoaded) return;
+      sourceVideo.currentTime = (seekBar.value / 1000) * sourceVideo.duration;
+    });
+
+    function updateTime() {
+      if (!videoLoaded) return;
+      const cur = sourceVideo.currentTime, dur = sourceVideo.duration || 0;
+      seekBar.value = dur ? (cur / dur) * 1000 : 0;
+      timeDisplay.textContent = `${fmt(cur)} / ${fmt(dur)}`;
+    }
+
+    function fmt(s) {
+      const m = Math.floor(s / 60), sec = Math.floor(s % 60);
+      return `${m}:${sec.toString().padStart(2, '0')}`;
+    }
+
+    // --- Play / Pause ---
+    document.getElementById('btnPlay').addEventListener('click', togglePlay);
+
+    function togglePlay() {
+      if (!videoLoaded || isExporting) return;
+      if (isPlaying) {
+        isPlaying = false;
+        sourceVideo.pause();
+        cancelAnimationFrame(animFrame);
+        document.getElementById('btnPlay').textContent = 'Play';
+      } else {
+        // Setup audio routing on first play (needs user gesture)
+        ensureAudioContext();
+        isPlaying = true;
+        setUserAudioMuted(false); // user hears audio
+        sourceVideo.play();
+        document.getElementById('btnPlay').textContent = 'Pause';
+        renderLoop();
+      }
+    }
+
+    function renderLoop() {
+      if (!isPlaying) return;
+      processFrame();
+      updateTime();
+      if (sourceVideo.ended) {
+        isPlaying = false;
+        document.getElementById('btnPlay').textContent = 'Play';
+        return;
+      }
+      animFrame = requestAnimationFrame(renderLoop);
+    }
+
+    // --- Reset ---
+    document.getElementById('btnReset').addEventListener('click', () => {
+      sliders.resolution.value = 40; labels.resolution.textContent = '40';
+      sliders.contrast.value = 2.5; labels.contrast.textContent = '2.5';
+      sliders.brightness.value = 1.1; labels.brightness.textContent = '1.1';
+      sliders.threshold.value = 128; labels.threshold.textContent = '128';
+      sliders.fpsOut.value = 15; labels.fpsOut.textContent = '15';
+      aspectMode = 'crop'; colorMode = 'bw';
+      document.querySelectorAll('.aspect-buttons button').forEach(b => b.classList.remove('active'));
+      document.querySelector('[data-aspect="crop"]').classList.add('active');
+      document.querySelectorAll('.color-buttons button').forEach(b => b.classList.remove('active'));
+      document.querySelector('[data-color="bw"]').classList.add('active');
+      document.getElementById('thresholdGroup').style.display = 'block';
+      if (videoLoaded && !isPlaying) processFrame();
+    });
+
+    // --- Core processing ---
+    function processFrame() {
+      if (!videoLoaded) return;
+      const res = parseInt(sliders.resolution.value);
+      const contrastVal = parseFloat(sliders.contrast.value);
+      const brightnessVal = parseFloat(sliders.brightness.value);
+      const thresholdVal = parseInt(sliders.threshold.value);
+      const vw = sourceVideo.videoWidth, vh = sourceVideo.videoHeight;
+      if (!vw || !vh) return;
+
+      let sw, sh, sx, sy, dw, dh;
+      if (aspectMode === 'crop') {
+        const side = Math.min(vw, vh);
+        sx = (vw-side)/2; sy = (vh-side)/2; sw = side; sh = side; dw = res; dh = res;
+      } else if (aspectMode === 'resize') {
+        sx=0; sy=0; sw=vw; sh=vh; dw=res; dh=res;
+      } else {
+        sx=0; sy=0; sw=vw; sh=vh; dw=res; dh=Math.round(res*(vh/vw));
+      }
+
+      workCanvas.width = dw; workCanvas.height = dh;
+      workCtx.imageSmoothingEnabled = false;
+      workCtx.drawImage(sourceVideo, sx, sy, sw, sh, 0, 0, dw, dh);
+
+      const imageData = workCtx.getImageData(0, 0, dw, dh);
+      const data = imageData.data;
+
+      if (colorMode === 'bw') {
+        const gray = new Float32Array(dw*dh);
+        let sum = 0;
+        for (let i=0; i<dw*dh; i++) {
+          const idx=i*4;
+          gray[i] = data[idx]*0.2126 + data[idx+1]*0.7152 + data[idx+2]*0.0722;
+          sum += gray[i];
+        }
+        const mean = sum/(dw*dh);
+        for (let i=0; i<gray.length; i++) {
+          gray[i] = Math.max(0, Math.min(255, ((gray[i]-mean)*contrastVal+mean)*brightnessVal));
+        }
+        for (let y=0; y<dh; y++) {
+          for (let x=0; x<dw; x++) {
+            const i = y*dw+x;
+            const old = gray[i];
+            const nw = old > thresholdVal ? 255 : 0;
+            gray[i] = nw;
+            const err = old - nw;
+            if (x+1<dw) gray[i+1] += err*7/16;
+            if (y+1<dh) {
+              if (x-1>=0) gray[(y+1)*dw+x-1] += err*3/16;
+              gray[(y+1)*dw+x] += err*5/16;
+              if (x+1<dw) gray[(y+1)*dw+x+1] += err*1/16;
+            }
+          }
+        }
+        for (let i=0; i<dw*dh; i++) {
+          const v = gray[i]>127 ? 255 : 0;
+          const idx=i*4;
+          data[idx]=data[idx+1]=data[idx+2]=v; data[idx+3]=255;
+        }
+      } else if (colorMode === 'gray') {
+        const gray = new Float32Array(dw*dh);
+        let sum = 0;
+        for (let i=0; i<dw*dh; i++) {
+          const idx=i*4;
+          gray[i] = data[idx]*0.2126+data[idx+1]*0.7152+data[idx+2]*0.0722;
+          sum += gray[i];
+        }
+        const mean = sum/(dw*dh);
+        for (let i=0; i<dw*dh; i++) {
+          const v = Math.max(0, Math.min(255, ((gray[i]-mean)*contrastVal+mean)*brightnessVal));
+          const idx=i*4;
+          data[idx]=data[idx+1]=data[idx+2]=v; data[idx+3]=255;
+        }
+      } else {
+        let sR=0, sG=0, sB=0; const n=dw*dh;
+        for (let i=0; i<n; i++) { const idx=i*4; sR+=data[idx]; sG+=data[idx+1]; sB+=data[idx+2]; }
+        const mR=sR/n, mG=sG/n, mB=sB/n;
+        for (let i=0; i<n; i++) {
+          const idx=i*4;
+          data[idx]   = Math.max(0,Math.min(255,((data[idx]-mR)*contrastVal+mR)*brightnessVal));
+          data[idx+1] = Math.max(0,Math.min(255,((data[idx+1]-mG)*contrastVal+mG)*brightnessVal));
+          data[idx+2] = Math.max(0,Math.min(255,((data[idx+2]-mB)*contrastVal+mB)*brightnessVal));
+          data[idx+3] = 255;
+        }
+      }
+
+      workCtx.putImageData(imageData, 0, 0);
+      const scale = Math.floor(400/Math.max(dw,dh));
+      const fW = dw*Math.max(scale,1), fH = dh*Math.max(scale,1);
+      outputCanvas.width = fW; outputCanvas.height = fH;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(workCanvas, 0, 0, dw, dh, 0, 0, fW, fH);
+    }
+
+    // =====================
+    // Export helpers
+    // =====================
+    let lastExportedBlob = null;
+    let lastExportedExt = 'mp4';
+    const resultPanel = document.getElementById('resultPanel');
+    const btnDownload = document.getElementById('btnDownload');
+    const btnShareX = document.getElementById('btnShareX');
+
+    function downloadBlob() {
+      if (!lastExportedBlob) return;
+      const url = URL.createObjectURL(lastExportedBlob);
+      const a = document.createElement('a');
+      a.href = url; a.download = 'normified_video.' + lastExportedExt;
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    }
+
+    btnDownload.addEventListener('click', downloadBlob);
+    btnShareX.addEventListener('click', () => {
+      downloadBlob();
+      const text = encodeURIComponent('Made with Video Normifier by @osaykancuno');
+      setTimeout(() => window.open('https://x.com/intent/post?text=' + text, '_blank'), 600);
+    });
+
+    function supportsMP4Export() {
+      return typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined' && typeof Mp4Muxer !== 'undefined';
+    }
+
+    function getExportDims() {
+      const res = parseInt(sliders.resolution.value);
+      const vw = sourceVideo.videoWidth, vh = sourceVideo.videoHeight;
+      let dw, dh;
+      if (aspectMode === 'crop' || aspectMode === 'resize') { dw = res; dh = res; }
+      else { dw = res; dh = Math.round(res*(vh/vw)); }
+      const s = Math.max(Math.floor(480/Math.max(dw,dh)), 1);
+      let expW = dw*s, expH = dh*s;
+      if (expW%2 !== 0) expW++;
+      if (expH%2 !== 0) expH++;
+      return { dw, dh, expW, expH };
+    }
+
+    // Get audio stream for export from AudioContext destination
+    // This always captures full-volume audio regardless of user mute state
+    function getExportAudioStream() {
+      if (!audioDest) return null;
+      const tracks = audioDest.stream.getAudioTracks();
+      return tracks.length > 0 ? audioDest.stream : null;
+    }
+
+    // =====================
+    // Export: MP4 (WebCodecs + mp4-muxer) with audio
+    // =====================
+    async function exportMP4(effectiveDuration) {
+      const fps = parseInt(sliders.fpsOut.value);
+      const { dw, dh, expW, expH } = getExportDims();
+      const progressFill = document.getElementById('progressFill');
+      const statusText = document.getElementById('exportStatus');
+
+      // Ensure AudioContext is set up for audio capture
+      ensureAudioContext();
+      const audioStream = getExportAudioStream();
+      const hasAudio = !!audioStream;
+
+      const expCanvas = document.createElement('canvas');
+      expCanvas.width = expW; expCanvas.height = expH;
+      const expCtx = expCanvas.getContext('2d', { willReadFrequently: true });
+
+      // Setup muxer
+      const muxerTarget = new Mp4Muxer.ArrayBufferTarget();
+      const muxerOpts = {
+        target: muxerTarget,
+        video: { codec: 'avc', width: expW, height: expH },
+        fastStart: 'in-memory',
+      };
+      if (hasAudio) {
+        muxerOpts.audio = { codec: 'aac', numberOfChannels: 2, sampleRate: 48000 };
+      }
+      const muxer = new Mp4Muxer.Muxer(muxerOpts);
+
+      // Video encoder
+      const videoEncoder = new VideoEncoder({
+        output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+        error: (e) => { throw e; },
+      });
+      videoEncoder.configure({ codec: 'avc1.42001f', width: expW, height: expH, bitrate: 2_000_000, framerate: fps });
+
+      // Audio encoder
+      let audioEncoder = null;
+      let audioReader = null;
+      let audioReadPromise = null;
+
+      if (hasAudio && typeof AudioEncoder !== 'undefined' && typeof MediaStreamTrackProcessor !== 'undefined') {
+        audioEncoder = new AudioEncoder({
+          output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
+          error: (e) => console.warn('Audio encode error:', e),
+        });
+        audioEncoder.configure({ codec: 'mp4a.40.2', sampleRate: 48000, numberOfChannels: 2, bitrate: 128_000 });
+
+        // Read audio from the AudioContext destination stream
+        const audioTrack = audioStream.getAudioTracks()[0];
+        if (audioTrack) {
+          try {
+            const processor = new MediaStreamTrackProcessor({ track: audioTrack });
+            audioReader = processor.readable.getReader();
+            audioReadPromise = (async () => {
+              try {
+                while (true) {
+                  const { value, done } = await audioReader.read();
+                  if (done) break;
+                  if (audioEncoder.state === 'configured') audioEncoder.encode(value);
+                  value.close();
+                }
+              } catch (e) { /* stream ended or cancelled */ }
+            })();
+          } catch (e) {
+            audioEncoder = null;
+          }
+        }
+      }
+
+      // Prepare playback - mute user audio, keep capture running
+      sourceVideo.currentTime = 0;
+      setUserAudioMuted(true);
+      await new Promise(r => { sourceVideo.onseeked = r; setTimeout(r, 300); });
+
+      let frameIndex = 0;
+      const frameDurationUs = 1_000_000 / fps;
+      let lastFrameTime = -Infinity;
+      const frameIntervalMs = 1000 / fps;
+
+      return new Promise((resolve, reject) => {
+        let finalized = false;
+
+        function onEnded() { if (!finalized) { finalized = true; cleanup(); finalize(); } }
+        function checkTime() {
+          if (sourceVideo.currentTime >= effectiveDuration && !finalized) {
+            finalized = true; sourceVideo.pause(); cleanup(); finalize();
+          }
+        }
+
+        sourceVideo.addEventListener('ended', onEnded, { once: true });
+
+        function captureLoop() {
+          if (!isExporting || finalized) return;
+          checkTime();
+          if (finalized) return;
+
+          const now = performance.now();
+          if (now - lastFrameTime >= frameIntervalMs) {
+            lastFrameTime = now;
+            processFrame();
+            expCtx.imageSmoothingEnabled = false;
+            expCtx.fillStyle = '#000';
+            expCtx.fillRect(0, 0, expW, expH);
+            expCtx.drawImage(workCanvas, 0, 0, dw, dh, 0, 0, expW, expH);
+
+            try {
+              const vf = new VideoFrame(expCanvas, { timestamp: frameIndex * frameDurationUs, duration: frameDurationUs });
+              videoEncoder.encode(vf, { keyFrame: frameIndex % (fps*2) === 0 });
+              vf.close();
+              frameIndex++;
+            } catch (e) { /* skip frame */ }
+
+            const pct = Math.min((sourceVideo.currentTime / effectiveDuration) * 100, 100);
+            progressFill.style.width = pct + '%';
+            statusText.textContent = 'Recording... ' + fmt(sourceVideo.currentTime) + ' / ' + fmt(effectiveDuration);
+          }
+          requestAnimationFrame(captureLoop);
+        }
+
+        function cleanup() {
+          sourceVideo.removeEventListener('ended', onEnded);
+          sourceVideo.pause();
+        }
+
+        async function finalize() {
+          try {
+            statusText.textContent = 'Encoding MP4...';
+            if (audioReader) { try { audioReader.cancel(); } catch(e){} }
+            if (audioReadPromise) { try { await audioReadPromise; } catch(e){} }
+            if (audioEncoder && audioEncoder.state === 'configured') {
+              await audioEncoder.flush();
+              audioEncoder.close();
+            }
+            await videoEncoder.flush();
+            videoEncoder.close();
+            muxer.finalize();
+            lastExportedBlob = new Blob([muxerTarget.buffer], { type: 'video/mp4' });
+            lastExportedExt = 'mp4';
+            resolve();
+          } catch (e) { reject(e); }
+        }
+
+        sourceVideo.play();
+        requestAnimationFrame(captureLoop);
+      });
+    }
+
+    // =====================
+    // Export: WebM fallback with audio
+    // =====================
+    async function exportWebM(effectiveDuration) {
+      const fps = parseInt(sliders.fpsOut.value);
+      const { dw, dh, expW, expH } = getExportDims();
+      const progressFill = document.getElementById('progressFill');
+      const statusText = document.getElementById('exportStatus');
+
+      // Ensure AudioContext is set up
+      ensureAudioContext();
+      const audioStream = getExportAudioStream();
+
+      const expCanvas = document.createElement('canvas');
+      expCanvas.width = expW; expCanvas.height = expH;
+      const expCtx = expCanvas.getContext('2d', { willReadFrequently: true });
+
+      // Combine canvas video stream + audio from AudioContext
+      const canvasStream = expCanvas.captureStream(fps);
+      const combinedStream = new MediaStream(canvasStream.getVideoTracks());
+      if (audioStream) {
+        audioStream.getAudioTracks().forEach(t => combinedStream.addTrack(t));
+      }
+
+      let mimeType = 'video/webm;codecs=vp9,opus';
+      if (!MediaRecorder.isTypeSupported(mimeType)) {
+        mimeType = 'video/webm;codecs=vp8,opus';
+        if (!MediaRecorder.isTypeSupported(mimeType)) {
+          mimeType = 'video/webm;codecs=vp9';
+          if (!MediaRecorder.isTypeSupported(mimeType)) mimeType = 'video/webm';
+        }
+      }
+
+      const recorder = new MediaRecorder(combinedStream, { mimeType, videoBitsPerSecond: 2_000_000 });
+      const chunks = [];
+      recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+
+      sourceVideo.currentTime = 0;
+      setUserAudioMuted(true); // mute user speakers, capture still runs
+      await new Promise(r => { sourceVideo.onseeked = r; setTimeout(r, 300); });
+
+      return new Promise((resolve, reject) => {
+        let finalized = false;
+
+        recorder.onstop = () => {
+          lastExportedBlob = new Blob(chunks, { type: 'video/webm' });
+          lastExportedExt = 'webm';
+          resolve();
+        };
+        recorder.onerror = () => reject(new Error('MediaRecorder failed'));
+
+        function onEnded() { if (!finalized) { finalized = true; cleanup(); } }
+        function checkTime() {
+          if (sourceVideo.currentTime >= effectiveDuration && !finalized) {
+            finalized = true; sourceVideo.pause(); cleanup();
+          }
+        }
+
+        sourceVideo.addEventListener('ended', onEnded, { once: true });
+
+        function captureLoop() {
+          if (!isExporting || finalized) return;
+          checkTime();
+          if (finalized) return;
+
+          processFrame();
+          expCtx.imageSmoothingEnabled = false;
+          expCtx.fillStyle = '#000';
+          expCtx.fillRect(0, 0, expW, expH);
+          expCtx.drawImage(workCanvas, 0, 0, dw, dh, 0, 0, expW, expH);
+
+          const pct = Math.min((sourceVideo.currentTime / effectiveDuration) * 100, 100);
+          progressFill.style.width = pct + '%';
+          statusText.textContent = 'Recording... ' + fmt(sourceVideo.currentTime) + ' / ' + fmt(effectiveDuration);
+          requestAnimationFrame(captureLoop);
+        }
+
+        function cleanup() {
+          sourceVideo.removeEventListener('ended', onEnded);
+          sourceVideo.pause();
+          recorder.stop();
+        }
+
+        recorder.start(100);
+        sourceVideo.play();
+        requestAnimationFrame(captureLoop);
+      });
+    }
+
+    // =====================
+    // Main export
+    // =====================
+    document.getElementById('btnExport').addEventListener('click', startExport);
+
+    async function startExport() {
+      if (!videoLoaded || isExporting) return;
+
+      const exportBtn = document.getElementById('btnExport');
+      const progressDiv = document.getElementById('exportProgress');
+      const progressFill = document.getElementById('progressFill');
+      const statusText = document.getElementById('exportStatus');
+
+      const duration = sourceVideo.duration;
+      if (!duration || !isFinite(duration)) { showToast('Cannot determine video duration.'); return; }
+      const effectiveDuration = Math.min(duration, MAX_VIDEO_DURATION);
+      if (duration > MAX_VIDEO_DURATION) showToast('Video too long. Exporting first ' + MAX_VIDEO_DURATION + ' seconds.', 5000);
+
+      isExporting = true;
+      exportBtn.disabled = true;
+      resultPanel.classList.remove('visible');
+      progressDiv.classList.add('visible');
+      if (isPlaying) togglePlay();
+
+      const useMP4 = supportsMP4Export();
+      statusText.textContent = useMP4 ? 'Preparing MP4...' : 'Preparing WebM...';
+
+      try {
+        if (useMP4) await exportMP4(effectiveDuration);
+        else await exportWebM(effectiveDuration);
+        resultPanel.classList.add('visible');
+      } catch (err) {
+        showToast('Export failed: ' + (err.message || 'Unknown error'));
+      }
+
+      setUserAudioMuted(false); // restore audio for preview
+      progressDiv.classList.remove('visible');
+      exportBtn.disabled = false;
+      statusText.textContent = 'Preparing...';
+      progressFill.style.width = '0%';
+      isExporting = false;
+    }
+  </script>
+</body>
+</html>
